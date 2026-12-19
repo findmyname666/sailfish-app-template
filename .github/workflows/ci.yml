@@ -18,5 +18,10 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests
 
-  checks:
+  template-checks:
+    if: github.repository == 'findmyname666/sailfish-app-template'
     uses: ./.github/workflows/check-app.yml
+
+  checks:
+    if: github.repository != 'findmyname666/sailfish-app-template'
+    uses: findmyname666/sailfish-app-template/.github/workflows/check-app.yml@5eaaa1efce1e2f31fe0e609ea02c91971221940a
