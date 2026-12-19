@@ -36,7 +36,8 @@ to release and increment the RPM version before the next stable release cycle.
 
 The configuration declares `package`, `spec`, `paths`, `targets`, and the
 `architectures` to ship. Optional fields include `qmake_project` to update its
-literal `REL` assignment, `test_command` to run with a read-only token,
+literal `REL` assignment, `spec_release_spaces` to match an existing RPM
+promotion format (default one), `test_command` to run with a read-only token,
 `sailjail_permissions`, newline-separated `required_paths`, and `attest` for
 signed RPM provenance. An existing app can set `history_markers` to release
 files used before migration so earlier unpublished candidates remain eligible.

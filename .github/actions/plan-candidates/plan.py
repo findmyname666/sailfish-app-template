@@ -62,21 +62,23 @@ def read_file(revision, path):
 
 
 def release_files(config, revision, release):
-    fields = {config["spec"]: r"Release:[ \t]*"}
+    spacing = " " * config.get("spec_release_spaces", 1)
+    fields = {config["spec"]: (r"^Release:[ \t]*\S+[ \t]*$", f"Release:{spacing}")}
     if project := config.get("qmake_project"):
-        fields[project] = r"REL[ \t]*=[ \t]*"
+        fields[project] = (r"^REL[ \t]*=[ \t]*[^\s#]+[ \t]*(?:#[^\n]*)?$", "REL = ")
     files = []
-    for path, field in fields.items():
+    for path, (field, prefix) in fields.items():
         content = read_file(revision, path)
         updated, count = re.subn(
-            rf"^({field})\S+[ \t]*$", lambda match: match[1] + release, content, flags=re.M
+            field, lambda _: prefix + release, content, flags=re.M
         )
         if count != 1:
             raise ValueError(f"Expected one release field in {path} at {revision}")
         mode = git("ls-tree", revision, "--", path).split()[0]
         if mode not in ("100644", "100755"):
             raise ValueError(f"Expected a regular version file at {path}")
-        files.append({"path": path, "mode": mode, "type": "blob", "content": updated})
+        files.append({"path": path, "mode": "100644", "type": "blob", "content": updated})
+
     return files
 
 
@@ -94,7 +96,8 @@ def verify_package(config, revision, tag, packaged):
     for file in files:
         path = file["path"]
         mode = git("ls-tree", packaged, "--", path).split()[0]
-        if mode != file["mode"] or read_file(packaged, path) != file["content"]:
+        actual = subprocess.check_output(["git", "show", f"{packaged}:{path}"])
+        if mode != file["mode"] or actual != file["content"].encode("utf-8"):
             raise ValueError(f"{path} does not match the expected packaging for {tag}")
 
 
@@ -115,7 +118,7 @@ def prepare_package(config, repo, revision, tag, number, preview):
 
 def reserved_tags():
     """Index existing candidate tags by their sole source parent."""
-    output = git("for-each-ref", "--format=%(refname:short) %(objectname) %(parent) %(subject)",
+    output = git("for-each-ref", "--format=%(refname:lstrip=2) %(objectname) %(parent) %(subject)",
                  "refs/tags/v*-0.rc.*")
     reservations = {}
     for line in output.splitlines():
@@ -133,6 +136,21 @@ def base_tag(revision, config):
         raise ValueError(f"Expected a numeric RPM Version at {revision}")
     height = git("rev-list", "--first-parent", "--count", revision)
     return f"v{match[1]}-0.rc.{height}"
+
+
+def find_branch_reservation(repo, branch, revision, base, reservations, published):
+    prefix = f"{base}."
+    for tag in reservations:
+        if tag in published or not tag.startswith(prefix):
+            continue
+        # The PR list can lag behind the tag. A direct lookup still proves which
+        # branch owns the suffix and prevents another branch from claiming it.
+        number = tag.removeprefix(prefix)
+        pull = api(repo, f"pulls/{number}")
+        if (pull["merged_at"] and pull["merge_commit_sha"] == revision
+                and pull["base"]["ref"] == branch):
+            return tag
+    return None
 
 
 def plan(config, env):
@@ -157,23 +175,27 @@ def plan(config, env):
         if not reservations and not number:
             continue
         base = base_tag(revision, config)
-        # A branch release uses its PR number to avoid colliding with the default branch.
-        tag = base if branch == default else f"{base}.{number}"
-        if branch != default and not number:
-            continue
-        if branch == default and tag not in reservations:
-            if number and f"{base}.{number}" in reservations:
-                tag = f"{base}.{number}"
-            elif not number and len(reservations) == 1:
-                tag = next(iter(reservations))
-            elif git("tag", "--list", base, base.replace("-0.rc.", "-rc.")):
-                tag = f"{base}.{number}"
-        if tag in published:
-            continue
-        if tag in reservations:
+        if branch == default and base in reservations:
+            tag = base
+        elif number and f"{base}.{number}" in reservations:
+            tag = f"{base}.{number}"
+        elif not number:
+            tag = find_branch_reservation(repo, branch, revision, base, reservations, published)
+        else:
+            tag = None
+
+        if tag:
+            if tag in published:
+                continue
             packaged = reservations[tag]
             verify_package(config, revision, tag, packaged)
         elif number and changes_app(repo, number, config["paths"]):
+            # A branch release uses its PR number to avoid a default-branch collision.
+            tag = base
+            if branch != default or git("tag", "--list", base, base.replace("-0.rc.", "-rc.")):
+                tag = f"{base}.{number}"
+            if tag in published:
+                continue
             if git("tag", "--list", tag):
                 raise ValueError(f"{tag} is already reserved for another source commit")
             packaged = prepare_package(config, repo, revision, tag, number, preview)
