@@ -31,5 +31,5 @@ jobs:
 
   build:
     if: github.repository != 'findmyname666/sailfish-app-template'
-    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@b0db799ff4282d834d894541a75818d297f4d7c8
+    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@4a71c34c288b49e8885edff288ee2417d4ecb9bb
     with: *starter
