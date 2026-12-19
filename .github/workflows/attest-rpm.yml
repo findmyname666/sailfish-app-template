@@ -13,6 +13,10 @@ on:
         type: string
         required: true
 
+      promotion:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -25,6 +29,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - if: inputs.promotion
+        uses: $/.github/actions/authorize-promotion
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: ${{ inputs.artifact_prefix }}-*

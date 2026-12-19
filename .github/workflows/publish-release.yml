@@ -28,6 +28,10 @@ on:
         type: string
         required: true
 
+      promotion:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -51,6 +55,8 @@ jobs:
       PACKAGE: ${{ inputs.package }}
       ARCHITECTURES: ${{ inputs.architectures }}
     steps:
+      - if: inputs.promotion
+        uses: $/.github/actions/authorize-promotion
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ inputs.revision }}

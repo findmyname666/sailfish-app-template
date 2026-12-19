@@ -1,21 +1,41 @@
-name: Plan Sailfish release candidates
-description: Determine which merged application PRs still need a prerelease
+name: Plan Sailfish releases
+description: Plan prereleases, stable promotions, or pushed RPM tags
 inputs:
+  mode:
+    description: candidates, promote, or tag
+    default: candidates
+  candidate:
+    description: Published candidate tag to promote
   preview:
     description: Calculate the plan without creating Git objects
-    required: true
+    default: 'false'
 outputs:
+  tag:
+    description: Planned tag for a stable promotion or pushed tag
+    value: ${{ steps.stable.outputs.tag }}
+  revision:
+    description: Planned source SHA for a stable promotion or pushed tag
+    value: ${{ steps.stable.outputs.revision }}
   packages:
     description: Candidate matrix
     value: ${{ steps.plan.outputs.packages }}
   config:
     description: App prerelease settings
-    value: ${{ steps.plan.outputs.config }}
+    value: ${{ steps.plan.outputs.config || steps.stable.outputs.config }}
 runs:
   using: composite
   steps:
     - id: plan
+      if: inputs.mode == 'candidates'
       shell: bash
       env:
         PREVIEW: ${{ inputs.preview }}
       run: python3 "$GITHUB_ACTION_PATH/plan.py"
+    - id: stable
+      if: inputs.mode != 'candidates'
+      shell: bash
+      env:
+        RELEASE_MODE: ${{ inputs.mode }}
+        CANDIDATE_TAG: ${{ inputs.candidate }}
+        PREVIEW: ${{ inputs.preview }}
+      run: python3 "$GITHUB_ACTION_PATH/stable.py"

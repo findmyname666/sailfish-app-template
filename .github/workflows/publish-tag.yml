@@ -1,4 +1,4 @@
-name: Build and publish a Sailfish candidate
+name: Build and publish a Sailfish tag
 
 on:
   workflow_call:
@@ -13,6 +13,13 @@ on:
         type: string
         required: true
 
+      create_tag:
+        type: boolean
+        default: true
+      promotion:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -25,7 +32,10 @@ jobs:
       group: tag-${{ inputs.tag }}
       cancel-in-progress: false
     steps:
-      - name: Check whether the candidate tag already exists
+      - if: inputs.promotion
+        uses: $/.github/actions/authorize-promotion
+      - name: Check whether the tag already exists
+        if: inputs.create_tag
         id: lookup
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,8 +44,8 @@ jobs:
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG")
           exists=$(jq -r --arg ref "refs/tags/$RELEASE_TAG" 'any(.[]; .ref == $ref)' <<< "$refs")
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
-      - name: Create the RPM candidate tag
-        if: steps.lookup.outputs.exists == 'false'
+      - name: Create the RPM tag
+        if: inputs.create_tag && steps.lookup.outputs.exists == 'false'
         uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7
         with:
           github_token: ${{ github.token }}
@@ -52,34 +62,13 @@ jobs:
           target=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
           test "$target" = "$REVISION"
 
-  test:
-    needs: tag
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ inputs.revision }}
-          persist-credentials: false
-      - name: Run app tests
-        if: fromJSON(inputs.config).test_command != ''
-        shell: bash
-        env:
-          TEST_COMMAND: ${{ fromJSON(inputs.config).test_command }}
-        run: bash -euo pipefail -c "$TEST_COMMAND"
-
   build:
-    needs: test
-    uses: ./.github/workflows/build-rpm.yml
+    needs: tag
+    uses: ./.github/workflows/check-app.yml
     with:
       revision: ${{ inputs.revision }}
-      spec: ${{ fromJSON(inputs.config).spec }}
+      config: ${{ inputs.config }}
       artifact_prefix: rpm-${{ inputs.tag }}
-      targets: ${{ toJSON(fromJSON(inputs.config).targets) }}
-      sailjail_permissions: ${{ fromJSON(inputs.config).sailjail_permissions || '' }}
-      required_paths: ${{ fromJSON(inputs.config).required_paths || '' }}
 
   attest:
     needs: build
@@ -92,6 +81,7 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       tag: ${{ inputs.tag }}
+      promotion: ${{ inputs.promotion }}
       artifact_prefix: rpm-${{ inputs.tag }}
 
   publish:
@@ -103,6 +93,7 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       tag: ${{ inputs.tag }}
+      promotion: ${{ inputs.promotion }}
       spec: ${{ fromJSON(inputs.config).spec }}
       package: ${{ fromJSON(inputs.config).package }}
       artifact_prefix: rpm-${{ inputs.tag }}

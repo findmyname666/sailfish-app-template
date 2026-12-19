@@ -11,7 +11,7 @@ Use the [Sailfish app template](https://github.com/findmyname666/sailfish-app-te
 
 - Choose a package identifier and Sailjail organization and application names before the first release. Update the qmake target, RPM Name and Source0, desktop Exec and Icon, resource directories, and CI package paths together.
 - Build the minimal launcher with the app's primary SDK target before adding features. Read the actual SDK and Silica imports before using Qt or QML APIs from a desktop Qt build.
-- Choose architectures and the minimum Sailfish version based on supported devices. Set the build matrix and upload targets in the app's caller workflow. Pin the shared workflow and SDK images to immutable revisions.
+- Choose architectures and the minimum Sailfish version based on supported devices. Set the build matrix and upload targets in the app's `.github/sailfish-release.json`. Pin the shared workflow and SDK images to immutable revisions.
 - Add a fast app test job before RPM builds when there is logic to test. Declare required package paths and only grant Sailjail permissions used by the app.
 
 ## Audit

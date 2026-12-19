@@ -1,0 +1,70 @@
+name: Test and build a Sailfish app
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        description: Exact app source revision to check
+      config:
+        type: string
+        description: Release configuration from the planner, if building historical source
+      artifact_prefix:
+        type: string
+        default: rpm
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      config: ${{ steps.config.outputs.json }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Load app configuration
+        id: config
+        shell: bash
+        env:
+          PLAN_CONFIG: ${{ inputs.config }}
+        run: |
+          if [[ -n "$PLAN_CONFIG" ]]; then
+            config=$(jq -ce 'select(type == "object")' <<< "$PLAN_CONFIG")
+          else
+            config=$(jq -ce 'select(type == "object")' .github/sailfish-release.json)
+          fi
+          echo "json=$config" >> "$GITHUB_OUTPUT"
+      - name: Run app tests
+        if: fromJSON(steps.config.outputs.json).test_command != ''
+        shell: bash
+        env:
+          TEST_COMMAND: ${{ fromJSON(steps.config.outputs.json).test_command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"
+
+  build:
+    needs: test
+    uses: ./.github/workflows/build-rpm.yml
+    with:
+      revision: ${{ inputs.revision || github.sha }}
+      spec: ${{ fromJSON(needs.test.outputs.config).spec }}
+      artifact_prefix: ${{ inputs.artifact_prefix }}
+      targets: ${{ toJSON(fromJSON(needs.test.outputs.config).targets) }}
+      sailjail_permissions: ${{ fromJSON(needs.test.outputs.config).sailjail_permissions || '' }}
+      required_paths: ${{ fromJSON(needs.test.outputs.config).required_paths || '' }}
+
+  rpm-builds:
+    name: RPM builds
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all RPM builds to pass
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: test "$BUILD_RESULT" = success

@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
-    uses: ./.github/workflows/publish-candidate.yml
+    uses: ./.github/workflows/publish-tag.yml
     with:
       revision: ${{ matrix.package.revision }}
       tag: ${{ matrix.package.tag }}

@@ -105,13 +105,17 @@ def prepare_package(config, repo, revision, tag, number, preview):
     files = release_files(config, revision, tag.split("-", 1)[1])
     if preview:
         return None
+    return package_commit(repo, revision, files, f"Package PR #{number} from {revision}")
+
+
+def package_commit(repo, revision, files, message):
     tree = api(repo, "git/trees", payload={
         "base_tree": git("rev-parse", f"{revision}^{{tree}}"),
         "tree": files,
     })["sha"]
     identity = {**BOT, "date": git("show", "-s", "--format=%cI", revision)}
     return api(repo, "git/commits", payload={
-        "tree": tree, "parents": [revision], "message": f"Package PR #{number} from {revision}",
+        "tree": tree, "parents": [revision], "message": message,
         "author": identity, "committer": identity,
     })["sha"]
 
