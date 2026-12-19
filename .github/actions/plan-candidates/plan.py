@@ -84,7 +84,10 @@ def verify_package(config, revision, tag, packaged):
     parents = git("rev-list", "--parents", "-n", "1", packaged).split()
     if parents != [packaged, revision]:
         raise ValueError(f"{tag} does not package its expected source commit")
-    changes = set(git("diff", "--name-only", "-z", "--no-renames", revision, packaged).split("\0")) - {""}
+    changed_paths = subprocess.check_output(
+        ["git", "diff", "--name-only", "-z", "--no-renames", revision, packaged], text=True
+    )
+    changes = set(changed_paths.split("\0")) - {""}
     files = release_files(config, revision, tag.split("-", 1)[1])
     if not changes.issubset({file["path"] for file in files}):
         raise ValueError(f"{tag} changes files outside RPM packaging")

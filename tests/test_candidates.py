@@ -107,7 +107,9 @@ class CandidatePlanTests(unittest.TestCase):
 
     def test_rejects_reserved_tag_with_unrelated_change(self):
         git("switch", "--quiet", "--detach", self.newer)
-        Path("unrelated").touch()
+        Path("app.spec").write_text("Version:    1.2.3\nRelease:    0.rc.3\n")
+        Path("app.pro").write_text("REL = 0.rc.3\n")
+        Path(" app.spec").touch()
         packaged = self.commit(f"Package PR #11 from {self.newer}")
         git("tag", "v1.2.3-0.rc.3", packaged)
         git("switch", "--quiet", "main")
