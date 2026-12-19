@@ -31,6 +31,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: ${{ inputs.artifact_prefix }}-*
-          path: packages
+          path: ${{ runner.temp }}/release-rpms
           merge-multiple: true
       - name: Verify RPMs and archive the tested source
         run: |
@@ -67,15 +71,15 @@ jobs:
           test "$RELEASE_TAG" = "v$version-$release"
           read -r -a arches <<< "$ARCHITECTURES"
           test "${#arches[@]}" -gt 0
-          mkdir dist
+          mkdir "$RUNNER_TEMP/release-assets"
           for arch in "${arches[@]}"; do
             [[ "$arch" =~ ^[a-zA-Z0-9_]+$ ]]
             rpm="$PACKAGE-$version-$release.$arch.rpm"
-            test -s "packages/$rpm"
-            install -m 0644 "packages/$rpm" "dist/$rpm"
+            test -s "$RUNNER_TEMP/release-rpms/$rpm"
+            install -m 0644 "$RUNNER_TEMP/release-rpms/$rpm" "$RUNNER_TEMP/release-assets/$rpm"
           done
-          git archive --prefix="$PACKAGE-$version/" HEAD | bzip2 > "dist/$PACKAGE-$version.tar.bz2"
-          cd dist
+          git archive --prefix="$PACKAGE-$version/" HEAD | bzip2 > "$RUNNER_TEMP/release-assets/$PACKAGE-$version.tar.bz2"
+          cd "$RUNNER_TEMP/release-assets"
           sha256sum ./*.rpm ./*.tar.bz2 > SHA256SUMS
       - name: Publish release
         env:
@@ -108,10 +112,12 @@ jobs:
             fi
             gh release create "$RELEASE_TAG" "${flags[@]}"
           fi
-          gh release upload "$RELEASE_TAG" --clobber dist/*
+          gh release upload "$RELEASE_TAG" --clobber "$RUNNER_TEMP"/release-assets/*
           flags=(--draft=false)
           if [[ "$prerelease" == true ]]; then
             flags+=(--prerelease --latest=false)
+          else
+            flags+=(--prerelease=false)
           fi
           # Compare versions numerically because candidates can publish out of order.
           baseline_tags=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
