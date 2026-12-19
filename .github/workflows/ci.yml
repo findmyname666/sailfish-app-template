@@ -1,0 +1,29 @@
+name: Sailfish CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@b0db799ff4282d834d894541a75818d297f4d7c8
+    with:
+      spec: rpm/harbour-starter.spec
+      targets: >-
+        [
+          {"arch": "aarch64", "version": "5.1.0.11", "digest": "sha256:31ba115546972af3630f4690acc204a4e09701358ae39be1883ca70e0eadda86", "upload": true}
+        ]
+      sailjail_permissions: none
+      required_paths: |
+        /usr/bin/harbour-starter
+        /usr/share/applications/harbour-starter.desktop
+        /usr/share/harbour-starter/qml/Main.qml
+        /usr/share/harbour-starter/LICENSE
+        /usr/share/icons/hicolor/86x86/apps/harbour-starter.png
+        /usr/share/icons/hicolor/108x108/apps/harbour-starter.png
+        /usr/share/icons/hicolor/128x128/apps/harbour-starter.png
+        /usr/share/icons/hicolor/172x172/apps/harbour-starter.png

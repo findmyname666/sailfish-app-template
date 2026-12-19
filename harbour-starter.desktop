@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sailfish Starter
+Icon=harbour-starter
+Exec=harbour-starter
+X-Nemo-Application-Type=silica-qt5
+X-Nemo-Single-Instance=yes
+
+[X-Sailjail]
+OrganizationName=org.example
+ApplicationName=Starter
+Permissions=

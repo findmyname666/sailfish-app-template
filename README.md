@@ -1,0 +1,14 @@
+# Sailfish App Template
+
+A starter Qt Quick app and shared RPM build workflow for Sailfish OS.
+
+1. Use **Use this template** to create an app repository.
+2. Replace `harbour-starter`, `org.example` and the display name throughout the starter, including filenames and icon paths.
+3. Set the SDK targets and required RPM files in `.github/workflows/ci.yml`. Build with `sfdk build` locally and run `sfdk check` if submitting to Harbour.
+4. Install the generated RPM on a Sailfish device and verify that the app launches from the app grid.
+
+The reusable build requires the caller's spec path and JSON targets. Each target has an architecture, SDK version, digest and upload flag. Use one upload target per architecture for a given artifact prefix. The workflow builds from the caller's exact Git revision. It verifies RPM metadata, required files and optional Sailjail permissions. SDK images are digest-pinned and run on GitHub-hosted runners.
+
+Existing apps can call `.github/workflows/build-rpm.yml` at a pinned commit and keep their app tests and release workflows. The shared build does not publish releases.
+
+The [Sailfish app development skill](skills/sailfish-app-dev/SKILL.md) covers bootstrapping and auditing apps.
