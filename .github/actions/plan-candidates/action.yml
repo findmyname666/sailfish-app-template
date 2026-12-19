@@ -1,0 +1,21 @@
+name: Plan Sailfish release candidates
+description: Determine which merged application PRs still need a prerelease
+inputs:
+  preview:
+    description: Calculate the plan without creating Git objects
+    required: true
+outputs:
+  packages:
+    description: Candidate matrix
+    value: ${{ steps.plan.outputs.packages }}
+  config:
+    description: App prerelease settings
+    value: ${{ steps.plan.outputs.config }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        PREVIEW: ${{ inputs.preview }}
+      run: python3 "$GITHUB_ACTION_PATH/plan.py"

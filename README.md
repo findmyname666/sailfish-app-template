@@ -22,3 +22,32 @@ checksums and release notes, and publishes from a draft. The calling job grants
 stable promotion in the app repository.
 
 The [Sailfish app development skill](skills/sailfish-app-dev/SKILL.md) covers bootstrapping and auditing apps.
+
+## Automatic prereleases
+
+Call `.github/workflows/release-candidates.yml` at a commit SHA on branch pushes.
+Use `preview: true` for a manual preview. The workflow finds merged PRs in
+first-parent order and releases changes to paths named in
+`.github/sailfish-release.json`. Entries ending in a slash cover a directory.
+A candidate uses the RPM version and the source commit’s first-parent count.
+On a non-default branch the tag also includes the PR number. Unpublished
+candidate tags are retried on later pushes. Merge only the paths you want
+to release and increment the RPM version before the next stable release cycle.
+
+The configuration declares `package`, `spec`, `paths`, `targets`, and the
+`architectures` to ship. Optional fields include `qmake_project` to update its
+literal `REL` assignment, `test_command` to run with a read-only token,
+`sailjail_permissions`, newline-separated `required_paths`, and `attest` for
+signed RPM provenance. An existing app can set `history_markers` to release
+files used before migration so earlier unpublished candidates remain eligible.
+The caller grants `contents: write`, `pull-requests: read`, `id-token: write`,
+and `attestations: write`. The publication and signing jobs use separate
+permissions, and signing runs only when enabled.
+
+### RPM provenance v1
+
+The RPM build uses the `revision` of the release `tag` in the specified
+`repository`. The provenance identifies that source as a resolved dependency
+and records the workflow invocation that produced the RPM. Attestations use
+SLSA v1 and can be verified with `gh attestation verify` and the app’s
+repository. The signer is the template’s `.github/workflows/attest-rpm.yml`.

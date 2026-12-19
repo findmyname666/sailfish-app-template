@@ -1,0 +1,63 @@
+name: Attest Sailfish RPM source
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      artifact_prefix:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ inputs.artifact_prefix }}-*
+          path: ${{ runner.temp }}/release-rpms
+          merge-multiple: true
+      - name: Record the exact RPM source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_REVISION: ${{ inputs.revision }}
+        run: |
+          target=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$target" = "$RELEASE_REVISION"
+          repository="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          jq -n --arg repository "$repository" --arg tag "$RELEASE_TAG" \
+            --arg revision "$RELEASE_REVISION" --arg workflow "$GITHUB_WORKFLOW_REF" \
+            --arg build_type "$GITHUB_SERVER_URL/findmyname666/sailfish-app-template/blob/main/README.md#rpm-provenance-v1" \
+            --arg builder "$GITHUB_SERVER_URL/findmyname666/sailfish-app-template/.github/workflows/attest-rpm.yml" \
+            --arg invocation "$repository/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" \
+            '{
+              buildDefinition: {
+                buildType: $build_type,
+                externalParameters: {repository: $repository, tag: $tag, revision: $revision, workflow: $workflow},
+                resolvedDependencies: [{
+                  uri: ("git+" + $repository + "@refs/tags/" + $tag),
+                  digest: {gitCommit: $revision}
+                }]
+              },
+              runDetails: {builder: {id: $builder}, metadata: {invocationId: $invocation}}
+            }' > "$RUNNER_TEMP/rpm-release-source.json"
+      - name: Attest the exact RPM source
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/release-rpms/*.rpm
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/rpm-release-source.json
