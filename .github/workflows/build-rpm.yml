@@ -66,7 +66,7 @@ jobs:
               build_dir=$(mktemp -d "$HOME/sailfish-build.XXXXXX")
               cp -R /source/. "$build_dir"
               cd "$build_dir"
-              mb2 -t "SailfishOS-$SDK_VERSION-$ARCH" build
+              mb2 -t "SailfishOS-$SDK_VERSION-$ARCH" --specfile "$SPEC" build
               name=$(awk "/^Name:/ {print \$2}" "$SPEC")
               version=$(awk "/^Version:/ {print \$2}" "$SPEC")
               release=$(awk "/^Release:/ {print \$2}" "$SPEC")
@@ -82,7 +82,8 @@ jobs:
                 rpm2cpio "$rpm_file" | cpio --quiet -i --to-stdout "./usr/share/applications/$name.desktop" > launcher
                 expected=$SAILJAIL_PERMISSIONS
                 if [[ "$expected" == none ]]; then expected=; fi
-                test "$(sed -n "/^Permissions=/p" launcher)" = "Permissions=$expected"
+                permissions=$(sed -n "s/\r$//; /^\[X-Sailjail\]$/,/^\[/ { /^Permissions=/p; }" launcher)
+                test "$permissions" = "Permissions=$expected"
               fi
               cp "$rpm_file" /output/
             '

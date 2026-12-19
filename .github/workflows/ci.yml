@@ -9,9 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@b0db799ff4282d834d894541a75818d297f4d7c8
-    with:
+  template-build:
+    if: github.repository == 'findmyname666/sailfish-app-template'
+    uses: ./.github/workflows/build-rpm.yml
+    with: &starter
       spec: rpm/harbour-starter.spec
       targets: >-
         [
@@ -27,3 +28,8 @@ jobs:
         /usr/share/icons/hicolor/108x108/apps/harbour-starter.png
         /usr/share/icons/hicolor/128x128/apps/harbour-starter.png
         /usr/share/icons/hicolor/172x172/apps/harbour-starter.png
+
+  build:
+    if: github.repository != 'findmyname666/sailfish-app-template'
+    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@b0db799ff4282d834d894541a75818d297f4d7c8
+    with: *starter
