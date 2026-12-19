@@ -1,0 +1,175 @@
+name: Publish a Sailfish release
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Full commit SHA that was built and is referenced by the tag
+        type: string
+        required: true
+      tag:
+        description: Existing RPM version and release tag
+        type: string
+        required: true
+      spec:
+        description: Path to the app RPM spec
+        type: string
+        required: true
+      package:
+        description: RPM package name
+        type: string
+        required: true
+      artifact_prefix:
+        description: Prefix of this build’s uploaded RPM artifacts
+        type: string
+        required: true
+      architectures:
+        description: Space-separated list of architectures to publish
+        type: string
+        required: true
+
+      promotion:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ inputs.tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_REVISION: ${{ inputs.revision }}
+      SPEC: ${{ inputs.spec }}
+      PACKAGE: ${{ inputs.package }}
+      ARCHITECTURES: ${{ inputs.architectures }}
+    steps:
+      - if: inputs.promotion
+        uses: $/.github/actions/authorize-promotion
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ inputs.artifact_prefix }}-*
+          path: ${{ runner.temp }}/release-rpms
+          merge-multiple: true
+      - name: Verify RPMs and archive the tested source
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_REVISION"
+          [[ "$PACKAGE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-([1-9][0-9]*|0\.rc\.[0-9]+(\.[0-9]+)*)$ ]]
+          version=$(awk '/^Version:/ {print $2}' "$SPEC")
+          release=$(awk '/^Release:/ {print $2}' "$SPEC")
+          test "$RELEASE_TAG" = "v$version-$release"
+          read -r -a arches <<< "$ARCHITECTURES"
+          test "${#arches[@]}" -gt 0
+          mkdir "$RUNNER_TEMP/release-assets"
+          for arch in "${arches[@]}"; do
+            [[ "$arch" =~ ^[a-zA-Z0-9_]+$ ]]
+            rpm="$PACKAGE-$version-$release.$arch.rpm"
+            test -s "$RUNNER_TEMP/release-rpms/$rpm"
+            install -m 0644 "$RUNNER_TEMP/release-rpms/$rpm" "$RUNNER_TEMP/release-assets/$rpm"
+          done
+          git archive --prefix="$PACKAGE-$version/" HEAD | bzip2 > "$RUNNER_TEMP/release-assets/$PACKAGE-$version.tar.bz2"
+          cd "$RUNNER_TEMP/release-assets"
+          sha256sum ./*.rpm ./*.tar.bz2 > SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Resolve the current remote tag (including annotated tags) to its commit.
+          verify_tag() {
+            local target
+            target=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+            if [[ "$target" != "$RELEASE_REVISION" ]]; then
+              echo "Release tag no longer points to the tested source" >&2
+              exit 1
+            fi
+          }
+          prerelease=false
+          if [[ "$RELEASE_TAG" == *-0.rc.* ]]; then
+            prerelease=true
+          fi
+          verify_tag
+          # A retried job may find a draft with partially uploaded assets.
+          if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            if jq -e '.isDraft == false' "$RUNNER_TEMP/release.json" >/dev/null; then
+              echo "Release already published for the verified tag."
+              exit 0
+            fi
+          else
+            flags=(--verify-tag --draft)
+            if [[ "$prerelease" == true ]]; then
+              flags+=(--prerelease --latest=false)
+            fi
+            gh release create "$RELEASE_TAG" "${flags[@]}"
+          fi
+          gh release upload "$RELEASE_TAG" --clobber "$RUNNER_TEMP"/release-assets/*
+          flags=(--draft=false)
+          if [[ "$prerelease" == true ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--prerelease=false)
+          fi
+          # Compare versions numerically because candidates can publish out of order.
+          baseline_tags=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$RELEASE_TAG" --argjson rc "$prerelease" '
+              def parts:
+                capture("^v(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)-(?:(?:0\\.)?rc\\.(?<rc>[0-9]+(?:\\.[0-9]+)*)|(?<stable>[1-9][0-9]*))$")
+                | .version |= (split(".") | map(tonumber))
+                | .rc |= ((. // "") | split(".") | map(tonumber))
+                | .stable |= ((. // "0") | tonumber);
+              def order: [.version, .stable, .rc];
+              ($tag | parts) as $target
+              | [.[][] | select(.draft == false) | . as $release
+                 | (.tag_name | parts)
+                 | select(order < ($target | order))
+                 | select(if $release.prerelease
+                          then $rc and .stable == 0 and .version == $target.version
+                          else .stable > 0 end)
+                 | .tag = $release.tag_name | .prerelease = $release.prerelease]
+              | sort_by(order) | reverse[] | [.tag, .prerelease] | @tsv
+            ')
+          previous_tag=
+          while IFS=$'\t' read -r tag is_candidate; do
+            [[ -n "$tag" ]] || continue
+            if [[ "$is_candidate" == true ]]; then
+              ref="refs/tags/$tag"
+              # Candidate tags are on separate packaging commits. The parent
+              # is the merged source revision that must be in this history.
+              if ! subject=$(git show -s --format=%s "$ref^{commit}" 2>/dev/null); then
+                continue
+              fi
+              if [[ "$subject" == "Package PR #"* ]]; then
+                ref+="^"
+              fi
+              git merge-base --is-ancestor "$ref" HEAD || continue
+            fi
+            previous_tag=$tag
+            break
+          done <<< "$baseline_tags"
+          # Generate notes immediately before publishing, including on draft retries.
+          note_fields=(-f "tag_name=$RELEASE_TAG")
+          if [[ -n "$previous_tag" ]]; then
+            note_fields+=(-f "previous_tag_name=$previous_tag")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${note_fields[@]}" \
+            > "$RUNNER_TEMP/generated-release.json"
+          jq -r .body "$RUNNER_TEMP/generated-release.json" > "$RUNNER_TEMP/release-notes.md"
+          title=$(jq -er .name "$RUNNER_TEMP/generated-release.json")
+          verify_tag
+          gh release edit "$RELEASE_TAG" "${flags[@]}" --title "$title" --notes-file "$RUNNER_TEMP/release-notes.md"

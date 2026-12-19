@@ -1,0 +1,23 @@
+name: Authorize stable promotion
+description: Require repository administrators on the current default branch
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+      run: |
+        default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+        if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+              "$GITHUB_REF" != "refs/heads/$default_branch" ]]; then
+          echo "Run the promotion workflow from the default branch." >&2
+          exit 1
+        fi
+        for user in "$GITHUB_ACTOR" "$TRIGGERING_ACTOR"; do
+          if ! permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$user/permission" --jq .permission) ||
+             [[ "$permission" != admin ]]; then
+            echo "Only repository administrators can run or rerun promotions." >&2
+            exit 1
+          fi
+        done

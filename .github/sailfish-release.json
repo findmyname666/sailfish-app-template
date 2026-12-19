@@ -1,0 +1,26 @@
+{
+  "package": "harbour-starter",
+  "spec": "rpm/harbour-starter.spec",
+  "paths": [
+    "src/",
+    "qml/",
+    "icons/",
+    "rpm/",
+    "harbour-starter.pro",
+    "harbour-starter.desktop",
+    "LICENSE"
+  ],
+  "architectures": [
+    "aarch64"
+  ],
+  "targets": [
+    {
+      "arch": "aarch64",
+      "version": "5.1.0.11",
+      "digest": "sha256:31ba115546972af3630f4690acc204a4e09701358ae39be1883ca70e0eadda86",
+      "upload": true
+    }
+  ],
+  "sailjail_permissions": "none",
+  "required_paths": "/usr/bin/harbour-starter\n/usr/share/applications/harbour-starter.desktop\n/usr/share/harbour-starter/qml/Main.qml\n/usr/share/harbour-starter/LICENSE\n/usr/share/icons/hicolor/86x86/apps/harbour-starter.png\n/usr/share/icons/hicolor/108x108/apps/harbour-starter.png\n/usr/share/icons/hicolor/128x128/apps/harbour-starter.png\n/usr/share/icons/hicolor/172x172/apps/harbour-starter.png"
+}

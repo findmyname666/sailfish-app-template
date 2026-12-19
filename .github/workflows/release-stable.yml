@@ -1,0 +1,61 @@
+name: Release a stable Sailfish RPM
+
+on:
+  workflow_call:
+    inputs:
+      candidate:
+        description: Published candidate to promote. Omit for a pushed tag.
+        type: string
+      preview:
+        description: Preview a promotion without creating Git objects or releases
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.candidate != '')
+      || (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      revision: ${{ steps.plan.outputs.revision }}
+      config: ${{ steps.plan.outputs.config }}
+    steps:
+      - if: github.event_name == 'workflow_dispatch'
+        uses: $/.github/actions/authorize-promotion
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the RPM tag or prepare stable packaging
+        id: plan
+        uses: $/.github/actions/plan-candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          mode: ${{ github.event_name == 'workflow_dispatch' && 'promote' || 'tag' }}
+          candidate: ${{ inputs.candidate }}
+          preview: ${{ inputs.preview }}
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.revision != ''
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-tag.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      config: ${{ needs.prepare.outputs.config }}
+      create_tag: ${{ github.event_name == 'workflow_dispatch' }}
+      promotion: ${{ github.event_name == 'workflow_dispatch' }}

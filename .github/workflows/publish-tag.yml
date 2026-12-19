@@ -1,0 +1,100 @@
+name: Build and publish a Sailfish tag
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      config:
+        type: string
+        required: true
+
+      create_tag:
+        type: boolean
+        default: true
+      promotion:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: tag-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - if: inputs.promotion
+        uses: $/.github/actions/authorize-promotion
+      - name: Check whether the tag already exists
+        if: inputs.create_tag
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG")
+          exists=$(jq -r --arg ref "refs/tags/$RELEASE_TAG" 'any(.[]; .ref == $ref)' <<< "$refs")
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+      - name: Create the RPM tag
+        if: inputs.create_tag && steps.lookup.outputs.exists == 'false'
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7
+        with:
+          github_token: ${{ github.token }}
+          custom_tag: ${{ inputs.tag }}
+          tag_prefix: ''
+          commit_sha: ${{ inputs.revision }}
+          release_branches: '.*'
+      - name: Verify the remote tag before building
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          target=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$target" = "$REVISION"
+
+  build:
+    needs: tag
+    uses: ./.github/workflows/check-app.yml
+    with:
+      revision: ${{ inputs.revision }}
+      config: ${{ inputs.config }}
+      artifact_prefix: rpm-${{ inputs.tag }}
+
+  attest:
+    needs: build
+    if: fromJSON(inputs.config).attest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/attest-rpm.yml
+    with:
+      revision: ${{ inputs.revision }}
+      tag: ${{ inputs.tag }}
+      promotion: ${{ inputs.promotion }}
+      artifact_prefix: rpm-${{ inputs.tag }}
+
+  publish:
+    needs: [build, attest]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.attest.result == 'success' || (!fromJSON(inputs.config).attest && needs.attest.result == 'skipped')) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      revision: ${{ inputs.revision }}
+      tag: ${{ inputs.tag }}
+      promotion: ${{ inputs.promotion }}
+      spec: ${{ fromJSON(inputs.config).spec }}
+      package: ${{ fromJSON(inputs.config).package }}
+      artifact_prefix: rpm-${{ inputs.tag }}
+      architectures: ${{ join(fromJSON(inputs.config).architectures, ' ') }}

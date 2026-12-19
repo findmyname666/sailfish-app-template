@@ -9,27 +9,19 @@ permissions:
   contents: read
 
 jobs:
-  template-build:
+  release-planner:
     if: github.repository == 'findmyname666/sailfish-app-template'
-    uses: ./.github/workflows/build-rpm.yml
-    with: &starter
-      spec: rpm/harbour-starter.spec
-      targets: >-
-        [
-          {"arch": "aarch64", "version": "5.1.0.11", "digest": "sha256:31ba115546972af3630f4690acc204a4e09701358ae39be1883ca70e0eadda86", "upload": true}
-        ]
-      sailjail_permissions: none
-      required_paths: |
-        /usr/bin/harbour-starter
-        /usr/share/applications/harbour-starter.desktop
-        /usr/share/harbour-starter/qml/Main.qml
-        /usr/share/harbour-starter/LICENSE
-        /usr/share/icons/hicolor/86x86/apps/harbour-starter.png
-        /usr/share/icons/hicolor/108x108/apps/harbour-starter.png
-        /usr/share/icons/hicolor/128x128/apps/harbour-starter.png
-        /usr/share/icons/hicolor/172x172/apps/harbour-starter.png
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests
 
-  build:
+  template-checks:
+    if: github.repository == 'findmyname666/sailfish-app-template'
+    uses: ./.github/workflows/check-app.yml
+
+  checks:
     if: github.repository != 'findmyname666/sailfish-app-template'
-    uses: findmyname666/sailfish-app-template/.github/workflows/build-rpm.yml@4a71c34c288b49e8885edff288ee2417d4ecb9bb
-    with: *starter
+    uses: findmyname666/sailfish-app-template/.github/workflows/check-app.yml@5eaaa1efce1e2f31fe0e609ea02c91971221940a
