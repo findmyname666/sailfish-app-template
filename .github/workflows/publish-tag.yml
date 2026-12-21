@@ -83,6 +83,8 @@ jobs:
       tag: ${{ inputs.tag }}
       promotion: ${{ inputs.promotion }}
       artifact_prefix: rpm-${{ inputs.tag }}
+      package: ${{ fromJSON(inputs.config).package }}
+      architectures: ${{ join(fromJSON(inputs.config).architectures, ' ') }}
 
   publish:
     needs: [build, attest]

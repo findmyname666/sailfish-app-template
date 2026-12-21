@@ -42,7 +42,7 @@ The configuration declares `package`, `spec`, `paths`, `targets`, and the
 literal `REL` assignment, `spec_release_spaces` to match an existing RPM
 promotion format (default one), `test_command` to run with a read-only token,
 `sailjail_permissions`, newline-separated `required_paths`, and `attest` for
-signed RPM provenance. An existing app can set `history_markers` to release
+signed RPM source attestations. An existing app can set `history_markers` to release
 files used before migration so earlier unpublished candidates remain eligible.
 The caller grants `contents: write`, `pull-requests: read`, `id-token: write`,
 and `attestations: write`. The publication and signing jobs use separate
@@ -70,10 +70,38 @@ a separate packaging commit, and `allow_extended_manual_tags` for manual
 tags matching a positive RPM release other than `1` or an RPM prerelease.
 Keep any GitHub tag rulesets that restrict who may push release tags.
 
-### RPM provenance v1
+### RPM release source v1
 
-The RPM build uses the `revision` of the release `tag` in the specified
-`repository`. The provenance identifies that source as a resolved dependency
-and records the workflow invocation that produced the RPM. Attestations use
-SLSA v1 and can be verified with `gh attestation verify` and the app’s
-repository. The signer is the template’s `.github/workflows/attest-rpm.yml`.
+The custom predicate type is
+`https://github.com/findmyname666/sailfish-app-template/blob/main/README.md#rpm-release-source-v1`.
+It records which source commit the release RPMs were built from. GitHub signs
+one statement with the RPM filename and SHA-256 digest for every configured
+release architecture. Before signing, the workflow confirms that the tag
+resolves to the built commit.
+
+| Predicate field | Value |
+| --- | --- |
+| `repository` | HTTPS URL of the app repository |
+| `tag` | Short release tag, such as `v0.1.0-0.rc.12` |
+| `revision` | Full commit SHA used to build the RPMs |
+| `invocation` | Optional URL of the workflow run attempt |
+
+Verify an RPM using its app repository and the template signer workflow.
+Compare the signed repository, tag, and revision against the release you
+intend to use.
+
+```bash
+repo=OWNER/APP
+tag=v0.1.0-0.rc.12
+rpm=APP-0.1.0-0.rc.12.aarch64.rpm
+revision=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha)
+predicate=https://github.com/findmyname666/sailfish-app-template/blob/main/README.md#rpm-release-source-v1
+
+gh attestation verify "$rpm" --repo "$repo" \
+  --signer-workflow findmyname666/sailfish-app-template/.github/workflows/attest-rpm.yml \
+  --predicate-type "$predicate" --format json |
+  jq -e --arg repository "https://github.com/$repo" --arg tag "$tag" --arg revision "$revision" '
+    any(.[]; .verificationResult.statement.predicate
+      | .repository == $repository and .tag == $tag and .revision == $revision)
+  '
+```
