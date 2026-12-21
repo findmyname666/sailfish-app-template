@@ -86,7 +86,9 @@ resolves to the built commit.
 | `revision` | Full commit SHA used to build the RPMs |
 | `invocation` | Optional URL of the workflow run attempt |
 
-Verify an RPM using its app repository and the template signer workflow.
+Download the signed bundle before verifying it. GitHub’s attestation lookup
+rejects this custom predicate as an API filter, so pass the predicate type
+when verifying the local bundle.
 Compare the signed repository, tag, and revision against the release you
 intend to use.
 
@@ -97,7 +99,9 @@ rpm=APP-0.1.0-0.rc.12.aarch64.rpm
 revision=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha)
 predicate=https://github.com/findmyname666/sailfish-app-template/blob/main/README.md#rpm-release-source-v1
 
-gh attestation verify "$rpm" --repo "$repo" \
+digest=$(sha256sum -- "$rpm")
+gh attestation download "$rpm" --repo "$repo" &&
+gh attestation verify "$rpm" --repo "$repo" --bundle "sha256:${digest%% *}.jsonl" \
   --signer-workflow findmyname666/sailfish-app-template/.github/workflows/attest-rpm.yml \
   --predicate-type "$predicate" --format json |
   jq -e --arg repository "https://github.com/$repo" --arg tag "$tag" --arg revision "$revision" '
